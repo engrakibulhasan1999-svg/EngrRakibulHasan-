@@ -1,0 +1,539 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProjectType {
+  RESIDENTIAL
+  COMMERCIAL
+  INDUSTRIAL
+  INSTITUTIONAL
+  ROAD
+  BRIDGE_CULVERT
+  DRAINAGE
+  OTHER
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum Unit {
+  NOS
+  M
+  RFT
+  SQM
+  SFT
+  CUM
+  CFT
+  KG
+  BAG
+}
+
+enum EstimateStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+}
+
+enum RateApprovalStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum DrawingFormat {
+  DXF
+  PDF
+  IMAGE
+  OTHER
+}
+
+model User {
+  id           String          @id @default(uuid()) @db.Uuid
+  email        String          @unique
+  name         String
+  passwordHash String?
+  active       Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  roles        UserRole[]
+  assignments  ProjectAssignment[]
+  authAccounts AuthAccount[]
+
+  @@index([active])
+}
+
+model AuthAccount {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @db.Uuid
+  provider          String
+  providerAccountId String
+  createdAt         DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Role {
+  id        String     @id @default(uuid()) @db.Uuid
+  code      String     @unique
+  name      String
+  createdAt DateTime   @default(now())
+  users     UserRole[]
+}
+
+model UserRole {
+  userId    String   @db.Uuid
+  roleId    String   @db.Uuid
+  grantedAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+}
+
+model Department {
+  id            String         @id @default(uuid()) @db.Uuid
+  code          String         @unique
+  name          String
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  projects      Project[]
+  rateSchedules RateSchedule[]
+}
+
+model Project {
+  id            String              @id @default(uuid()) @db.Uuid
+  departmentId  String?             @db.Uuid
+  code          String
+  name          String
+  type          ProjectType
+  status        ProjectStatus       @default(PLANNING)
+  clientName    String?
+  clientContact String?
+  location      String?
+  district      String?
+  startDate     DateTime?
+  expectedEnd   DateTime?
+  description   String?
+  createdById   String              @db.Uuid
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  deletedAt     DateTime?
+  department    Department?         @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  assignments   ProjectAssignment[]
+  sheets        MeasurementSheet[]
+  calculations  Calculation[]
+  rateAnalyses  RateAnalysis[]
+  estimates     Estimate[]
+  drawings      Drawing[]
+  bbsSchedules  BBS[]
+  progress      ProgressReport[]
+  attachments   Attachment[]
+
+  @@unique([departmentId, code])
+  @@index([status, deletedAt])
+  @@index([district, type])
+  @@index([createdById])
+}
+
+model ProjectAssignment {
+  id           String   @id @default(uuid()) @db.Uuid
+  projectId    String   @db.Uuid
+  userId       String   @db.Uuid
+  assignmentRole String
+  assignedById String   @db.Uuid
+  createdAt    DateTime @default(now())
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId, projectId])
+}
+
+model MeasurementSheet {
+  id             String            @id @default(uuid()) @db.Uuid
+  projectId      String            @db.Uuid
+  sheetNumber    String
+  version        Int               @default(1)
+  formulaVersion String
+  createdById    String            @db.Uuid
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  project        Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items          MeasurementItem[]
+
+  @@unique([projectId, sheetNumber, version])
+  @@index([projectId, updatedAt])
+}
+
+model MeasurementItem {
+  id            String          @id @default(uuid()) @db.Uuid
+  sheetId       String          @db.Uuid
+  itemNumber    String
+  description   String
+  number        Decimal?        @db.Decimal(20, 6)
+  lengthM       Decimal?        @db.Decimal(20, 6)
+  widthM        Decimal?        @db.Decimal(20, 6)
+  heightM       Decimal?        @db.Decimal(20, 6)
+  quantity      Decimal         @db.Decimal(20, 6)
+  unit          Unit
+  rate          Decimal?        @db.Decimal(20, 4)
+  amount        Decimal?        @db.Decimal(20, 4)
+  isDeduction   Boolean         @default(false)
+  overrideReason String?
+  sortOrder     Int             @default(0)
+  formulaVersion String?
+  sheet         MeasurementSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+
+  @@unique([sheetId, itemNumber])
+  @@index([sheetId, sortOrder])
+}
+
+model Calculation {
+  id             String   @id @default(uuid()) @db.Uuid
+  projectId      String   @db.Uuid
+  formulaKey     String
+  formulaVersion String
+  inputs         Json
+  assumptions    Json
+  steps          Json
+  result         Decimal  @db.Decimal(20, 6)
+  unit           Unit
+  createdById    String   @db.Uuid
+  createdAt      DateTime @default(now())
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, formulaKey, createdAt])
+}
+
+model RateSchedule {
+  id             String             @id @default(uuid()) @db.Uuid
+  departmentId   String?            @db.Uuid
+  authority      String
+  zone           String?
+  district       String?
+  scheduleYear   Int
+  effectiveDate  DateTime
+  source         String
+  importedAt     DateTime           @default(now())
+  approvalStatus RateApprovalStatus @default(DRAFT)
+  createdById    String             @db.Uuid
+  department     Department?        @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  items          RateItem[]
+
+  @@index([authority, scheduleYear, district])
+  @@index([approvalStatus, effectiveDate])
+}
+
+model RateItem {
+  id                 String        @id @default(uuid()) @db.Uuid
+  scheduleId         String        @db.Uuid
+  itemCode           String
+  description        String
+  unit               Unit
+  price              Decimal       @db.Decimal(20, 4)
+  includesOverhead   Boolean       @default(false)
+  includesProfit     Boolean       @default(false)
+  includesVat        Boolean       @default(false)
+  includesTax        Boolean       @default(false)
+  schedule           RateSchedule  @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  history            RateHistory[]
+
+  @@unique([scheduleId, itemCode])
+  @@index([itemCode])
+}
+
+model MarketRate {
+  id          String        @id @default(uuid()) @db.Uuid
+  itemName    String
+  unit        Unit
+  price       Decimal       @db.Decimal(20, 4)
+  district    String
+  effectiveAt DateTime
+  source      String
+  createdById String        @db.Uuid
+  createdAt   DateTime      @default(now())
+  history     RateHistory[]
+
+  @@index([itemName, district, effectiveAt])
+}
+
+model RateHistory {
+  id            String      @id @default(uuid()) @db.Uuid
+  rateItemId    String?     @db.Uuid
+  marketRateId  String?     @db.Uuid
+  previousPrice Decimal?    @db.Decimal(20, 4)
+  newPrice      Decimal     @db.Decimal(20, 4)
+  source        String
+  changedById   String      @db.Uuid
+  changedAt     DateTime    @default(now())
+  rateItem      RateItem?   @relation(fields: [rateItemId], references: [id], onDelete: Restrict)
+  marketRate    MarketRate? @relation(fields: [marketRateId], references: [id], onDelete: Restrict)
+
+  @@index([rateItemId, changedAt])
+  @@index([marketRateId, changedAt])
+}
+
+model RateAnalysis {
+  id          String   @id @default(uuid()) @db.Uuid
+  projectId   String   @db.Uuid
+  itemCode    String?
+  description String
+  unit        Unit
+  material    Json
+  labour      Json
+  equipment   Json
+  additions   Json
+  total       Decimal  @db.Decimal(20, 4)
+  sourceRefs  Json
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+model Estimate {
+  id              String         @id @default(uuid()) @db.Uuid
+  projectId       String         @db.Uuid
+  estimateNumber  String
+  status          EstimateStatus @default(DRAFT)
+  currentRevision Int            @default(1)
+  createdById     String         @db.Uuid
+  submittedAt     DateTime?
+  approvedAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  project         Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  revisions       Revision[]
+  approvals       Approval[]
+  boqs            BOQ[]
+
+  @@unique([projectId, estimateNumber])
+  @@index([projectId, status])
+}
+
+model Revision {
+  id              String   @id @default(uuid()) @db.Uuid
+  estimateId      String   @db.Uuid
+  revisionNumber  Int
+  snapshot        Json
+  formulaVersions Json
+  rateSnapshot    Json
+  createdById     String   @db.Uuid
+  createdAt       DateTime @default(now())
+  estimate        Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+
+  @@unique([estimateId, revisionNumber])
+}
+
+model Approval {
+  id             String           @id @default(uuid()) @db.Uuid
+  estimateId     String           @db.Uuid
+  revisionNumber Int
+  submitterId    String           @db.Uuid
+  approverId     String           @db.Uuid
+  decision       ApprovalDecision
+  comments       String?
+  decidedAt      DateTime         @default(now())
+  estimate       Estimate         @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+
+  @@unique([estimateId, revisionNumber, approverId])
+  @@index([approverId, decidedAt])
+}
+
+model BOQ {
+  id             String     @id @default(uuid()) @db.Uuid
+  estimateId     String     @db.Uuid
+  revisionNumber Int
+  currency       String     @default("BDT")
+  subtotal       Decimal    @db.Decimal(20, 4)
+  additions      Decimal    @db.Decimal(20, 4)
+  grandTotal     Decimal    @db.Decimal(20, 4)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  estimate       Estimate   @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  items          BOQItem[]
+
+  @@unique([estimateId, revisionNumber])
+}
+
+model BOQItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  boqId       String   @db.Uuid
+  itemNumber  String
+  category    String
+  description String
+  unit        Unit
+  quantity    Decimal  @db.Decimal(20, 6)
+  rate        Decimal  @db.Decimal(20, 4)
+  amount      Decimal  @db.Decimal(20, 4)
+  sourceRefs  Json
+  boq         BOQ      @relation(fields: [boqId], references: [id], onDelete: Cascade)
+
+  @@unique([boqId, itemNumber])
+  @@index([boqId, category])
+}
+
+model Drawing {
+  id            String        @id @default(uuid()) @db.Uuid
+  projectId     String        @db.Uuid
+  attachmentId  String        @db.Uuid
+  format        DrawingFormat
+  sourceUnits   String?
+  calibration   Json?
+  parseReport   Json?
+  createdAt     DateTime      @default(now())
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  layers        DrawingLayer[]
+  measurements  DrawingMeasurement[]
+
+  @@index([projectId, createdAt])
+}
+
+model DrawingLayer {
+  id         String   @id @default(uuid()) @db.Uuid
+  drawingId  String   @db.Uuid
+  sourceName String
+  mappedType String?
+  visible    Boolean  @default(true)
+  drawing    Drawing  @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+
+  @@unique([drawingId, sourceName])
+}
+
+model DrawingMeasurement {
+  id            String   @id @default(uuid()) @db.Uuid
+  drawingId     String   @db.Uuid
+  layerId       String?  @db.Uuid
+  entityRef     String
+  entityType    String
+  geometry      Json
+  unit          Unit
+  result        Decimal  @db.Decimal(20, 6)
+  confirmedById String?  @db.Uuid
+  confirmedAt   DateTime?
+  drawing       Drawing  @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+
+  @@index([drawingId, layerId])
+}
+
+model BBS {
+  id            String    @id @default(uuid()) @db.Uuid
+  projectId     String    @db.Uuid
+  revision      Int       @default(1)
+  designCode    String
+  rulesVersion  String
+  createdAt     DateTime  @default(now())
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items         BBSItem[]
+
+  @@unique([projectId, revision])
+}
+
+model BBSItem {
+  id               String   @id @default(uuid()) @db.Uuid
+  bbsId             String   @db.Uuid
+  barMark           String
+  member            String
+  diameterMm        Decimal  @db.Decimal(8, 3)
+  quantity          Decimal  @db.Decimal(20, 4)
+  shape             String
+  straightLengthM   Decimal  @db.Decimal(20, 6)
+  hooksM            Decimal  @db.Decimal(20, 6)
+  bendDeductionM    Decimal  @db.Decimal(20, 6)
+  lapsM             Decimal  @db.Decimal(20, 6)
+  cuttingLengthM    Decimal  @db.Decimal(20, 6)
+  totalLengthM      Decimal  @db.Decimal(20, 6)
+  unitWeightKgPerM  Decimal  @db.Decimal(20, 6)
+  totalWeightKg     Decimal  @db.Decimal(20, 4)
+  bbs               BBS      @relation(fields: [bbsId], references: [id], onDelete: Cascade)
+
+  @@unique([bbsId, barMark])
+}
+
+model ProgressReport {
+  id          String         @id @default(uuid()) @db.Uuid
+  projectId   String         @db.Uuid
+  reportDate  DateTime       @db.Date
+  notes       String?
+  quantities  Json
+  createdById String         @db.Uuid
+  createdAt   DateTime       @default(now())
+  project     Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  materials   MaterialUsage[]
+
+  @@index([projectId, reportDate])
+}
+
+model MaterialUsage {
+  id               String        @id @default(uuid()) @db.Uuid
+  progressReportId String        @db.Uuid
+  material         String
+  quantity         Decimal       @db.Decimal(20, 6)
+  unit             Unit
+  notes            String?
+  report           ProgressReport @relation(fields: [progressReportId], references: [id], onDelete: Cascade)
+
+  @@index([progressReportId])
+}
+
+model Attachment {
+  id          String   @id @default(uuid()) @db.Uuid
+  projectId   String   @db.Uuid
+  ownerId     String   @db.Uuid
+  storageKey  String   @unique
+  fileName    String
+  mimeType    String
+  byteSize    BigInt
+  checksum    String?
+  createdAt   DateTime @default(now())
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String
+  requestId   String?
+  summary     Json
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model Notification {
+  id          String    @id @default(uuid()) @db.Uuid
+  recipientId String    @db.Uuid
+  type        String
+  payload     Json
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([recipientId, readAt, createdAt])
+}
